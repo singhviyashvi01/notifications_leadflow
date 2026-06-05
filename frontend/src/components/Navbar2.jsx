@@ -1,8 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { searchDeals } from '../services/pipelineService';
-import { fetchNotifications, markNotificationRead, markAllNotificationsRead } from '../services/notificationService';
-import api from '../utils/api';
+import { useNotificationsWs } from '../hooks/useNotificationsWs';
 
 const Navbar2 = ({ userName, userRole, profileImage, placeholder, toggleSidebar }) => {
   const [searchQuery, setSearchQuery] = useState('');
@@ -11,59 +10,18 @@ const Navbar2 = ({ userName, userRole, profileImage, placeholder, toggleSidebar 
   const dropdownRef = useRef(null);
   const navigate = useNavigate();
 
-  // Notifications state
-  const [notifications, setNotifications] = useState([]);
-  const [unreadCount, setUnreadCount] = useState(0);
+  // ── Real-time notifications via WebSocket (with polling fallback) ────────
+  const {
+    notifications,
+    unreadCount,
+    toasts,
+    dismissToast,
+    handleMarkRead,
+    handleMarkAllRead,
+  } = useNotificationsWs();
+
   const [showNotifications, setShowNotifications] = useState(false);
   const notifRef = useRef(null);
-  // Track highest seen notification ID to detect new arrivals
-  const lastSeenIdRef = useRef(null);
-  // Toast queue: [{ id, message }]
-  const [toasts, setToasts] = useState([]);
-
-  const showToast = (message, toastId) => {
-    setToasts(prev => {
-      // Deduplicate by toastId
-      if (prev.find(t => t.id === toastId)) return prev;
-      return [...prev, { id: toastId, message }];
-    });
-    setTimeout(() => {
-      setToasts(prev => prev.filter(t => t.id !== toastId));
-    }, 4000);
-  };
-
-  const loadNotifications = async () => {
-    try {
-      // Fire due reminders first, then fetch updated notification list
-      await api.post('/api/scheduling/check-reminders/').catch(() => {});
-      const data = await fetchNotifications();
-      const incoming = data.notifications || [];
-
-      // Detect new unread notifications since last poll
-      if (lastSeenIdRef.current !== null && incoming.length > 0) {
-        const newOnes = incoming.filter(
-          n => !n.is_read && n.id > lastSeenIdRef.current
-        );
-        newOnes.forEach(n => showToast(n.message, n.id));
-      }
-
-      // Update the high-water mark
-      if (incoming.length > 0) {
-        lastSeenIdRef.current = Math.max(...incoming.map(n => n.id));
-      }
-
-      setNotifications(incoming);
-      setUnreadCount(data.unread_count || 0);
-    } catch {
-      // silently fail — bell just shows 0
-    }
-  };
-
-  useEffect(() => {
-    loadNotifications();
-    const interval = setInterval(loadNotifications, 8000); // poll every 8s for near-realtime
-    return () => clearInterval(interval);
-  }, []);
 
   // Close notification panel on outside click
   useEffect(() => {
@@ -78,18 +36,6 @@ const Navbar2 = ({ userName, userRole, profileImage, placeholder, toggleSidebar 
 
   const handleBellClick = () => {
     setShowNotifications(prev => !prev);
-  };
-
-  const handleMarkRead = async (id) => {
-    await markNotificationRead(id);
-    setNotifications(prev => prev.map(n => n.id === id ? { ...n, is_read: true } : n));
-    setUnreadCount(prev => Math.max(0, prev - 1));
-  };
-
-  const handleMarkAllRead = async () => {
-    await markAllNotificationsRead();
-    setNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
-    setUnreadCount(0);
   };
 
   const fmtTime = (iso) => {
@@ -272,7 +218,7 @@ const Navbar2 = ({ userName, userRole, profileImage, placeholder, toggleSidebar 
                 <p className="text-xs font-bold text-[#0e4d46] leading-snug">{t.message}</p>
               </div>
               <button
-                onClick={() => setToasts(prev => prev.filter(x => x.id !== t.id))}
+                onClick={() => dismissToast(t.id)}
                 className="text-gray-300 hover:text-gray-500 shrink-0 -mt-0.5"
               >
                 <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">

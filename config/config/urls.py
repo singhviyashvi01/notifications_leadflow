@@ -27,4 +27,7 @@ urlpatterns = [
     path('api/tasks/', include('tasks.urls')),
     path('api/token/refresh/', cookie_token_refresh, name='token-refresh'),
     path('api/pipeline/', include('pipeline.urls')),
+    # ── WebSocket notifications ─────────────────────────────────────────────
+    path('api/ws-notifications/', include('notifications_ws.urls')),
 ]
+
